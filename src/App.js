@@ -1,21 +1,27 @@
 // src/App.js
 import React, { useState, useMemo } from "react";
-import { BrowserRouter as Router, Routes, Route, useNavigate, useLocation } from "react-router-dom";
 import { categories, dishes } from "./data/menuData";
-import { MenuProvider } from "./MenuContext";
-import CategoriesPage from "./pages/CategoriesPage";
-import DishesPage from "./pages/DishesPage";
-import SummaryPage from "./pages/SummaryPage";
-import IngredientDetailPage from "./pages/IngredientDetailPage";
-import { getCategoryBySlug, getDishBySlug, slugify } from "./utils/slug";
+import MenuCategories from "./components/MenuCategories";
+import DishList from "./components/DishList";
+import SelectionSummary from "./components/SelectionSummary";
+import IngredientDetail from "./components/IngredientDetail";
 import "./App.css";
 
-function AppContent() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [selectedItems, setSelectedItems] = useState({});
+// SCREENS: 'categories' | 'dishes' | 'summary' | 'ingredient'
+export default function App() {
+  const [screen, setScreen] = useState("categories");
+  const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedItems, setSelectedItems] = useState({}); // { dishId: quantity }
+  const [focusedDish, setFocusedDish] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const [filter, setFilter] = useState("all"); // 'all' | 'veg' | 'nonveg'
+
+  const handleSelectCategory = (cat) => {
+    setSelectedCategory(cat);
+    setSearchQuery("");
+    setFilter("all");
+    setScreen("dishes");
+  };
 
   const handleToggleDish = (dish) => {
     setSelectedItems((prev) => {
@@ -42,22 +48,27 @@ function AppContent() {
   };
 
   const handleViewIngredient = (dish) => {
-    navigate(`/dish/${slugify(dish.name)}`);
-  };
-
-  const handleRemoveItem = (id) => {
-    setSelectedItems((prev) => {
-      const updated = { ...prev };
-      delete updated[id];
-      return updated;
-    });
-  };
-
-  const handleClearAll = () => {
-    setSelectedItems({});
+    setFocusedDish(dish);
+    setScreen("ingredient");
   };
 
   const totalSelected = Object.keys(selectedItems).length;
+
+  const filteredDishes = useMemo(() => {
+    let list = dishes.filter((d) => d.categoryId === selectedCategory?.id);
+    if (filter === "veg") list = list.filter((d) => d.isVeg);
+    if (filter === "nonveg") list = list.filter((d) => !d.isVeg);
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      list = list.filter(
+        (d) =>
+          d.name.toLowerCase().includes(q) ||
+          d.description.toLowerCase().includes(q) ||
+          d.tags.some((t) => t.toLowerCase().includes(q))
+      );
+    }
+    return list;
+  }, [selectedCategory, filter, searchQuery]);
 
   const allFilteredDishes = useMemo(() => {
     if (!searchQuery.trim()) return [];
@@ -70,49 +81,14 @@ function AppContent() {
     );
   }, [searchQuery]);
 
-  const menuContextValue = {
-    selectedItems,
-    filter,
-    setFilter,
-    searchQuery,
-    setSearchQuery,
-    handleToggleDish,
-    handleQtyChange,
-    handleViewIngredient,
-    handleRemoveItem,
-    handleClearAll,
-  };
-
-  const isOnCategories = location.pathname === "/";
-  const isOnSummary = location.pathname === "/summary";
-  const isOnCategory = location.pathname.includes("/category/");
-  const isOnDish = location.pathname.includes("/dish/");
-
-  // Extract category and dish names for breadcrumbs
-  let currentCategory = null;
-  let currentDish = null;
-
-  if (isOnCategory) {
-    const categoryName = location.pathname.split("/category/")[1];
-    currentCategory = getCategoryBySlug(categoryName, categories);
-  }
-
-  if (isOnDish) {
-    const dishName = location.pathname.split("/dish/")[1];
-    currentDish = getDishBySlug(dishName, dishes);
-    if (currentDish) {
-      currentCategory = categories.find((c) => c.id === currentDish.categoryId);
-    }
-  }
-
   return (
     <div className="app">
       <header className="app-header">
         <div className="header-inner">
           <button 
             className="header-brand" 
-            onClick={() => navigate("/")}
-            style={{ textDecoration: "none", color: "inherit", background: "none", border: "none", cursor: "pointer" }}
+            onClick={() => setScreen("categories")}
+            style={{ textDecoration: "none", color: "inherit" }}
           >
             <span className="brand-icon">🍽️</span>
             <div>
@@ -121,19 +97,8 @@ function AppContent() {
             </div>
           </button>
           
-          <div className="header-search">
-            <span className="search-icon-header">🔍</span>
-            <input
-              type="text"
-              className="header-search-input"
-              placeholder="Search dishes..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          
           {totalSelected > 0 && (
-            <button className="header-cart-btn" onClick={() => navigate("/summary")}>
+            <button className="header-cart-btn" onClick={() => setScreen("summary")}>
               <span>🛒</span>
               <span className="cart-badge">{totalSelected}</span>
             </button>
@@ -142,7 +107,7 @@ function AppContent() {
       </header>
 
       {/* Global search results overlay */}
-      {searchQuery && !isOnDish && (
+      {searchQuery && screen !== "ingredient" && (
         <div className="global-results">
           <p className="global-results-title">
             {allFilteredDishes.length} result{allFilteredDishes.length !== 1 ? "s" : ""} for "{searchQuery}"
@@ -193,53 +158,89 @@ function AppContent() {
 
       <main className="app-main">
         {/* Breadcrumb nav */}
-        {!isOnCategories && (
+        {screen !== "categories" && (
           <nav className="breadcrumb">
-            <button onClick={() => navigate("/")}>🏠 Home</button>
-            {isOnCategory && currentCategory && (
+            <button onClick={() => setScreen("categories")}>🏠 Home</button>
+            {(screen === "dishes" || screen === "summary") && (
               <>
                 <span className="bc-sep">›</span>
-                <span className="bc-active">{currentCategory.name}</span>
+                {screen === "dishes" ? (
+                  <span className="bc-active">{selectedCategory?.name}</span>
+                ) : (
+                  <>
+                    <button onClick={() => setScreen("dishes")}>{selectedCategory?.name}</button>
+                    <span className="bc-sep">›</span>
+                    <span className="bc-active">Summary</span>
+                  </>
+                )}
               </>
             )}
-            {isOnSummary && (
+            {screen === "ingredient" && (
               <>
                 <span className="bc-sep">›</span>
-                <button onClick={() => navigate(-1)}>Back</button>
+                <button onClick={() => setScreen("dishes")}>{selectedCategory?.name}</button>
                 <span className="bc-sep">›</span>
-                <span className="bc-active">Summary</span>
-              </>
-            )}
-            {isOnDish && currentDish && currentCategory && (
-              <>
-                <span className="bc-sep">›</span>
-                <button onClick={() => navigate(`/category/${slugify(currentCategory.name)}`)}>
-                  {currentCategory.name}
-                </button>
-                <span className="bc-sep">›</span>
-                <span className="bc-active">{currentDish.name}</span>
+                <span className="bc-active">{focusedDish?.name}</span>
               </>
             )}
           </nav>
         )}
 
-        <MenuProvider value={menuContextValue}>
-          <Routes>
-            <Route path="/" element={<CategoriesPage />} />
-            <Route path="/category/:categoryName" element={<DishesPage />} />
-            <Route path="/summary" element={<SummaryPage />} />
-            <Route path="/dish/:dishName" element={<IngredientDetailPage />} />
-          </Routes>
-        </MenuProvider>
+        {screen === "categories" && !searchQuery && (
+          <MenuCategories
+            categories={categories}
+            dishes={dishes}
+            selectedItems={selectedItems}
+            onSelect={handleSelectCategory}
+          />
+        )}
+
+        {screen === "dishes" && !searchQuery && (
+          <DishList
+            category={selectedCategory}
+            dishes={filteredDishes}
+            allDishesInCategory={dishes.filter((d) => d.categoryId === selectedCategory?.id)}
+            selectedItems={selectedItems}
+            filter={filter}
+            onFilterChange={setFilter}
+            onToggle={handleToggleDish}
+            onQtyChange={handleQtyChange}
+            onViewIngredient={handleViewIngredient}
+            onViewSummary={() => setScreen("summary")}
+            totalSelected={totalSelected}
+          />
+        )}
+
+        {screen === "summary" && (
+          <SelectionSummary
+            selectedItems={selectedItems}
+            dishes={dishes}
+            categories={categories}
+            onQtyChange={handleQtyChange}
+            onRemove={(id) =>
+              setSelectedItems((prev) => {
+                const updated = { ...prev };
+                delete updated[id];
+                return updated;
+              })
+            }
+            onViewIngredient={handleViewIngredient}
+            onBack={() => setScreen("dishes")}
+            onClearAll={() => setSelectedItems({})}
+          />
+        )}
+
+        {screen === "ingredient" && focusedDish && (
+          <IngredientDetail
+            dish={focusedDish}
+            category={categories.find((c) => c.id === focusedDish.categoryId)}
+            selectedQty={selectedItems[focusedDish.id] || 0}
+            onToggle={() => handleToggleDish(focusedDish)}
+            onQtyChange={(delta) => handleQtyChange(focusedDish.id, delta)}
+            onBack={() => setScreen("dishes")}
+          />
+        )}
       </main>
     </div>
-  );
-}
-
-export default function App() {
-  return (
-    <Router>
-      <AppContent />
-    </Router>
   );
 }
